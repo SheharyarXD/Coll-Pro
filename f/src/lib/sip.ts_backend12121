@@ -1,0 +1,91 @@
+import JsSIP, { UAConfiguration } from "jssip";
+
+let ua: any | null = null;
+let session: any | null = null;
+type CallStatus = 8| 'incoming' | 'dialing' | 'ringing' | 'connected' | 'ended' | 'Registered' | 'Registration Failed' | 'Disconnected';
+export function connectUA(
+    extension: string | undefined   ,
+    onStatus: (status: CallStatus) => void,
+    onRemoteStream: (stream: MediaStream) => void
+) {
+    const socket = new JsSIP.WebSocketInterface(
+        "wss://pd.collpro.uz:8089/ws"
+    );
+    const configuration: UAConfiguration = {
+        sockets: [socket],
+        uri: `sip:1001@pd.collpro.uz`,
+        password: 'o59T8bQfpFXKxld',
+        register: true,
+        connection_recovery_min_interval: 2,
+        connection_recovery_max_interval: 30,
+        hack_ip_in_contact: true,
+    };
+
+    ua = new JsSIP.UA(configuration);
+
+    ua.on("registered", () => onStatus("Registered"));
+    ua.on("registrationFailed", () => onStatus("Registration Failed"));
+    ua.on("disconnected", () => onStatus("Disconnected"));
+    ua.on("newRTCSession", (e: any) => handleSession(e, onStatus, onRemoteStream));
+
+    ua.start();
+    console.log("UA started");
+}
+
+function handleSession(
+    e: any,
+    onStatus: (status: CallStatus) => void,
+    onRemoteStream: (stream: MediaStream) => void
+) {
+    session = e.session;
+
+    if (e.originator === "remote") {
+        console.log("Incoming call from", e.request.from.uri.toString());
+        onStatus("incoming");
+    }
+
+    session.on("accepted", () => {
+        onStatus("connected");
+        const pc = session?.connection as RTCPeerConnection;
+        const remoteStream = new MediaStream();
+        pc.getReceivers().forEach((r) => {
+            if (r.track) remoteStream.addTrack(r.track);
+        });
+        onRemoteStream(remoteStream);
+    });
+
+    session.on("ended", () => onStatus("ended"));
+    session.on("failed", () => onStatus("ended"));
+}
+
+export function startCall(number: string, onStatus: (status: CallStatus) => void) {
+    if (!ua) return alert("UA not connected!");
+    session = ua.call(`sip:${number}@pd.collpro.uz`, {
+        mediaConstraints: { audio: true },
+    });
+    onStatus("dialing");
+    return session;
+}
+
+export function endCall() {
+    // onStatus("ended");
+    if (session) session.terminate();
+
+}
+
+export function muteCall() {
+    if (session) {
+        const pc = session.connection as RTCPeerConnection;
+        pc.getSenders().forEach((sender) => {
+            if (sender.track) sender.track.enabled = !sender.track.enabled;
+        });
+    }
+}
+
+export function acceptCall() {
+    if (session) session.answer({ mediaConstraints: { audio: true } });
+}
+
+export function rejectCall() {
+    if (session) session.terminate();
+}

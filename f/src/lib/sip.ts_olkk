@@ -1,0 +1,202 @@
+import JsSIP, { UA, UAConfiguration, RTCSession } from "jssip";
+import { AuthContextType } from "@/contexts/AuthContext.tsx";
+import { toast } from "@/components/ui/use-toast.ts";
+
+let ua: UA | null = null;
+let session: RTCSession | null = null;
+
+type CallStatus =
+    | "incoming"
+    | "dialing"
+    | "ringing"
+    | "connected"
+    | "failed"
+    | "ended"
+    | "Registered"
+    | "Registration Failed"
+    | "Disconnected";
+
+/**
+ * Initialize UA and connect to Asterisk
+ */
+export function connectUA(
+    authContext: AuthContextType,
+    onStatus: (status: CallStatus) => void,
+    onRemoteStream: (stream: MediaStream) => void
+) {
+    const { settings, user } = authContext;
+
+    if (
+        !settings?.sipProxy ||
+        !settings?.sipPort ||
+        !settings?.sipUser ||
+        !settings?.sipPassword
+    ) {
+        toast({
+            title: "Error",
+            description: "SIP settings not found!",
+            variant: "destructive",
+        });
+        return false;
+    }
+
+    if (!user?.ext) {
+        toast({
+            title: "Error",
+            description: "User extension not found!",
+            variant: "destructive",
+        });
+        return false;
+    }
+
+    const sipProxy = settings.sipProxy.replace("{port}", settings.sipPort); // e.g. wss://pbx.domain.com:8089/ws
+    const sipUser = `sip:${user.ext}@${settings.sipDomain}`; // Ensure full SIP URI
+    const sipPassword = settings.sipPassword;
+
+    console.log("Configured SIP user:", sipUser);
+    console.log("Configured SIP proxy:", sipProxy);
+
+    const socket = new JsSIP.WebSocketInterface(sipProxy);
+    const configuration: UAConfiguration = {
+        sockets: [socket],
+        uri: sipUser,
+        password: sipPassword,
+        register: true,
+        session_timers: false, // disable JsSIP session timers (Asterisk chan_sip hates them)
+        connection_recovery_min_interval: 2,
+        connection_recovery_max_interval: 30,
+        hack_ip_in_contact: true,
+    };
+
+    ua = new JsSIP.UA(configuration);
+
+    ua.on("registered", () => onStatus("Registered"));
+    ua.on("registrationFailed", () => onStatus("Registration Failed"));
+    ua.on("disconnected", () => onStatus("Disconnected"));
+    ua.on("newRTCSession", (e: any) =>
+        handleSession(e, onStatus, onRemoteStream)
+    );
+
+    ua.start();
+    console.log("UA started with transport:", sipProxy);
+
+    return true;
+}
+
+/**
+ * Handle new session (incoming/outgoing)
+ */
+function handleSession(
+    e: any,
+    onStatus: (status: CallStatus) => void,
+    onRemoteStream: (stream: MediaStream) => void
+) {
+    session = e.session as RTCSession;
+
+    if (e.originator === "remote") {
+        console.log("Incoming call from", e.request.from.uri.toString());
+        onStatus("incoming");
+        // Optionally auto-answer
+        // acceptCall();
+    }
+
+    session.on("progress", () => onStatus("ringing"));
+    session.on("accepted", () => {
+        onStatus("connected");
+
+        const pc = session?.connection as RTCPeerConnection;
+        const remoteStream = new MediaStream();
+
+        pc.getReceivers().forEach((r) => {
+            if (r.track) remoteStream.addTrack(r.track);
+        });
+
+        onRemoteStream(remoteStream);
+    });
+
+    session.on("ended", () => onStatus("ended"));
+    session.on("failed", (e) => {
+        console.error("Call failed:", e.cause);
+        onStatus("failed");
+    });
+}
+
+/**
+ * Make outbound call (sends INVITE to Asterisk)
+ */
+export function startCall(
+    number: string,
+    onStatus: (status: CallStatus) => void
+) {
+    if (!ua) {
+        alert("UA not connected!");
+        return null;
+    }
+
+    // Correctly extract domain from UA URI
+    const uriObj = ua.configuration.uri as any; // JsSIP.URI object
+    const domain = uriObj.host;
+    const target = `sip:${number}@${domain}`;
+
+    console.log("Attempting call to target:", target);
+
+    session = ua.call(target, {
+        mediaConstraints: { audio: true, video: false },
+        pcConfig: {
+            rtcpMuxPolicy: "require",
+            iceServers: [{ urls: "stun:stun.l.google.com:19302" }],
+        },
+        rtcOfferConstraints: {
+            offerToReceiveAudio: 1,
+            offerToReceiveVideo: 0,
+        },
+    });
+
+    onStatus("dialing");
+    return session;
+}
+
+/**
+ * Accept incoming call
+ */
+export function acceptCall() {
+    if (session) {
+        session.answer({
+            mediaConstraints: { audio: true, video: false },
+            pcConfig: {
+                rtcpMuxPolicy: "require",
+                iceServers: [{ urls: "stun:stun.l.google.com:19302" }],
+            },
+            rtcOfferConstraints: {
+                offerToReceiveAudio: 1,
+                offerToReceiveVideo: 0,
+            },
+        });
+    }
+}
+
+/**
+ * Reject incoming call
+ */
+export function rejectCall() {
+    if (session) session.terminate();
+}
+
+/**
+ * End current call
+ */
+export function endCall() {
+    if (session) session.terminate();
+}
+
+/**
+ * Toggle mute/unmute
+ */
+export function muteCall() {
+    if (session) {
+        const pc = session.connection as RTCPeerConnection;
+        pc.getSenders().forEach((sender) => {
+            if (sender.track) sender.track.enabled = !sender.track.enabled;
+        });
+    }
+}

@@ -1,0 +1,318 @@
+{
+  "info": {
+    "name": "CallPro - Contract Documents",
+    "description": "Contract Document APIs (create/version/assign/list-by-user/delete) + supporting endpoints.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:3000"
+    },
+    {
+      "key": "apiPrefix",
+      "value": "/api"
+    },
+    {
+      "key": "token",
+      "value": "PASTE_JWT_HERE"
+    },
+    {
+      "key": "contractDocumentId",
+      "value": ""
+    },
+    {
+      "key": "fieldAgentUserId",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "Auth (Optional)",
+      "item": [
+        {
+          "name": "Login (adjust body fields if needed)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"username\": \"admin\",\n  \"password\": \"admin\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}{{apiPrefix}}/auth/login",
+              "host": ["{{baseUrl}}"],
+              "path": ["{{apiPrefix}}", "auth", "login"]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Agents",
+      "item": [
+        {
+          "name": "List Field Agents (role level 4)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}{{apiPrefix}}/agents?type=field_agents",
+              "host": ["{{baseUrl}}"],
+              "path": ["{{apiPrefix}}", "agents"],
+              "query": [
+                {
+                  "key": "type",
+                  "value": "field_agents"
+                }
+              ]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Files",
+      "item": [
+        {
+          "name": "Upload File (Word doc/docx)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": ""
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}{{apiPrefix}}/files/upload",
+              "host": ["{{baseUrl}}"],
+              "path": ["{{apiPrefix}}", "files", "upload"]
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Contract Documents",
+      "item": [
+        {
+          "name": "List All Contract Documents",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}{{apiPrefix}}/contract-documents",
+              "host": ["{{baseUrl}}"],
+              "path": ["{{apiPrefix}}", "contract-documents"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "List Contract Docs By User (via contract_document_field_agents)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}{{apiPrefix}}/contract-documents/by-user/{{fieldAgentUserId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["{{apiPrefix}}", "contract-documents", "by-user", "{{fieldAgentUserId}}"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Get Contract Document By Id",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}{{apiPrefix}}/contract-documents/{{contractDocumentId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["{{apiPrefix}}", "contract-documents", "{{contractDocumentId}}"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Create Contract Document (creates v1)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Test Contract Doc\",\n  \"originalFileName\": \"test-step1-contract.docx\",\n  \"fileExt\": \"docx\",\n  \"mimeType\": \"application/vnd.openxmlformats-officedocument.wordprocessingml.document\",\n  \"fileSize\": 12345,\n  \"storageUrl\": \"uploads/test-step1-contract.docx\",\n  \"contentHtml\": \"<p>This is a test contract document with enough length to pass validation. {{DEBTOR_NAME}} owes {{DEBT_AMOUNT}} and has PINFL {{PINFL}}. This sentence is here to ensure content length exceeds 100 characters.</p>\",\n  \"fieldAgentIds\": []\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}{{apiPrefix}}/contract-documents",
+              "host": ["{{baseUrl}}"],
+              "path": ["{{apiPrefix}}", "contract-documents"]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// If response is a ContractDocument, store its id as contractDocumentId",
+                  "try {",
+                  "  const json = pm.response.json();",
+                  "  if (json && json.id) {",
+                  "    pm.collectionVariables.set('contractDocumentId', String(json.id));",
+                  "  }",
+                  "} catch (e) {}"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "Add Version",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"contentHtml\": \"<p>Version update: {{DEBTOR_NAME}} owes {{DEBT_AMOUNT}}. PINFL {{PINFL}}. More text here to stay over 100 characters, ensuring validation passes for the version content.</p>\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}{{apiPrefix}}/contract-documents/{{contractDocumentId}}/versions",
+              "host": ["{{baseUrl}}"],
+              "path": ["{{apiPrefix}}", "contract-documents", "{{contractDocumentId}}", "versions"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Set Field Agents",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"userIds\": [{{fieldAgentUserId}}]\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}{{apiPrefix}}/contract-documents/{{contractDocumentId}}/field-agents",
+              "host": ["{{baseUrl}}"],
+              "path": ["{{apiPrefix}}", "contract-documents", "{{contractDocumentId}}", "field-agents"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Validate Content (no DB)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"contentHtml\": \"<p>Validate-only: {{DEBTOR_NAME}} owes {{DEBT_AMOUNT}} and PINFL {{PINFL}}. More text here to exceed 100 characters so it validates OK.</p>\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}{{apiPrefix}}/contract-documents/validate",
+              "host": ["{{baseUrl}}"],
+              "path": ["{{apiPrefix}}", "contract-documents", "validate"]
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Delete Contract Document",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}{{apiPrefix}}/contract-documents/{{contractDocumentId}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["{{apiPrefix}}", "contract-documents", "{{contractDocumentId}}"]
+            }
+          },
+          "response": []
+        }
+      ]
+    }
+  ]
+}

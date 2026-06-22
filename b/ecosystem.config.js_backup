@@ -1,0 +1,13 @@
+module.exports = {
+  apps: [{
+    name: 'coll-pro-dev',
+    script: 'npm',
+    args: 'run start',
+    cwd: '/root/CallPro-NestJs',
+    max_memory_restart: '1536M',
+    env: {
+      NODE_ENV: 'production',
+      NODE_OPTIONS: '--max-old-space-size=1536'
+    }
+  }]
+}

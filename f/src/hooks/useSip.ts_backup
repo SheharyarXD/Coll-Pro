@@ -1,0 +1,404 @@
+// src/hooks/useSip.ts
+import { useEffect, useRef, useState } from "react";
+
+type CallLogItem = {
+    id: string;
+    clid: string;
+    uri: string;
+    start: number;
+    stop?: number;
+    flow: "incoming" | "outgoing";
+    status?: string;
+};
+
+export default function useSip() {
+    const [regStatus, setRegStatus] = useState<string>("Disconnected");
+    const [callStatus, setCallStatus] = useState<string>("");
+    const [logs, setLogs] = useState<CallLogItem[]>([]);
+    const uaRef = useRef<any>(null);
+    const sessionsRef = useRef<Record<string, any>>({});
+    const streamRef = useRef<MediaStream | null>(null);
+
+    const ringtoneRef = useRef<HTMLAudioElement | null>(null);
+    const ringbackRef = useRef<HTMLAudioElement | null>(null);
+    const dtmfRef = useRef<HTMLAudioElement | null>(null);
+    const audioRemoteRef = useRef<HTMLAudioElement | null>(null);
+
+    // load saved user creds like original
+    const user = ((): any => {
+        try {
+            const u = (window as any).user ?? JSON.parse(localStorage.getItem("SIPCreds") || "null");
+            return u || {};
+        } catch {
+            return {};
+        }
+    })();
+
+    function formatPhone(phone: string) {
+        let num = phone;
+        if (phone.indexOf("@") !== -1) num = phone.split("@")[0];
+        num = num.toString().replace(/[^0-9]/g, "");
+        if (num.length === 10) {
+            return `(${num.substr(0, 3)}) ${num.substr(3, 3)}-${num.substr(6, 4)}`;
+        } else if (num.length === 11) {
+            return `(${num.substr(1, 3)}) ${num.substr(4, 3)}-${num.substr(7, 4)}`;
+        } else {
+            return num;
+        }
+    }
+
+    // Initialize UA
+    useEffect(() => {
+        // guard WebRTC
+        const hasWebRTC = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+        if (!hasWebRTC) {
+            setRegStatus("Unsupported Browser");
+            return;
+        }
+
+        // If no SIP available on window, can't proceed
+        if (!(window as any).SIP) {
+            setRegStatus("SIP.js not loaded (window.SIP missing)");
+            return;
+        }
+
+        // Build config close to original ctxSip.config
+        // const config: any = {
+        //     password: user?.Pass,
+        //     displayName: user?.Display,
+        //     uri: `sip:${user?.User}@${user?.Realm}`,
+        //     wsServers: user?.WSServer,
+        //     registerExpires: 30,
+        //     traceSip: true,
+        //     log: { level: 0 },
+        // };
+
+        const config: any = {
+            password: 'o59T8bQfpFXKxld',
+            displayName: "Husnain",
+            uri: `sip:1001@pd.collpro.uz`,
+            wsServers: 'wss://pd.collpro.uz:8089/ws',
+            registerExpires: 30000,
+            traceSip: true,
+            log: { level: 0 },
+        };
+
+        const SIP = (window as any).SIP;
+        try {
+            uaRef.current = new SIP.UA(config);
+        } catch (err) {
+            console.error("Failed to create SIP UA", err);
+            setRegStatus("Error creating UA");
+            return;
+        }
+
+        const ua = uaRef.current;
+
+        ua.on("connected", () => {
+            console.log('useSip', 'Connected');
+            setRegStatus("Connected")
+        });
+        ua.on("disconnected", () => {
+            console.log('useSip', 'disconnected');
+            setRegStatus("Disconnected");
+            setCallStatus("");
+        });
+
+        ua.on("registered", () => {
+            console.log('useSip', 'Ready');
+            setRegStatus("Ready");
+            // get user media
+            if (SIP.WebRTC && SIP.WebRTC.isSupported && SIP.WebRTC.isSupported()) {
+                try {
+                    SIP.WebRTC.getUserMedia(
+                        { audio: true, video: false },
+                        (s: MediaStream) => {
+                            streamRef.current = s;
+                        },
+                        (err: any) => {
+                            console.error("getUserMedia failed", err);
+                        }
+                    );
+                } catch (e) {
+                    console.error("WebRTC getUserMedia error", e);
+                }
+            } else {
+                // fallback to standard getUserMedia
+                navigator.mediaDevices.getUserMedia({ audio: true }).then((s) => {
+                    streamRef.current = s;
+                }).catch(console.error);
+            }
+        });
+
+        ua.on("invite", (incomingSession: any) => {
+            console.log('useSip', 'incoming');
+            incomingSession.direction = "incoming";
+            addNewSession(incomingSession);
+        });
+
+        ua.on("registrationFailed", (e:any) => {
+            console.log(e)
+            console.log('useSip', 'Registration Failed');
+            setRegStatus("Registration Failed");
+        });
+
+        // restore logs from localStorage
+        const stored = localStorage.getItem("sipCalls");
+        if (stored) {
+            try {
+                const obj = JSON.parse(stored);
+                // convert object map to array sorted desc
+                const arr = Object.values(obj).sort((a: any, b: any) => b.start - a.start);
+                // @ts-ignore
+                setLogs(arr);
+            } catch {
+                setLogs([]);
+            }
+        }
+
+        // cleanup
+        return () => {
+            try {
+                ua.stop();
+            } catch {}
+        };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+
+    // expose audio refs so component can assign elements
+    function setAudioRefs(r: {
+        ringtone?: HTMLAudioElement | null;
+        ringback?: HTMLAudioElement | null;
+        dtmf?: HTMLAudioElement | null;
+        audioRemote?: HTMLAudioElement | null;
+    }) {
+        if (r.ringtone) ringtoneRef.current = r.ringtone;
+        if (r.ringback) ringbackRef.current = r.ringback;
+        if (r.dtmf) dtmfRef.current = r.dtmf;
+        if (r.audioRemote) audioRemoteRef.current = r.audioRemote;
+    }
+
+    function playRingtone() {
+        try { ringtoneRef.current?.play(); } catch {}
+    }
+    function stopRingtone() {
+        try { ringtoneRef.current?.pause(); } catch {}
+    }
+    function playRingback() {
+        try { ringbackRef.current?.play(); } catch {}
+    }
+    function stopRingback() {
+        try { ringbackRef.current?.pause(); } catch {}
+    }
+
+    // Create unique id
+    function getUniqueID() {
+        return Math.random().toString(36).substr(2, 9);
+    }
+
+    function logCall(session: any, status: string) {
+        const id = session.ctxid || getUniqueID();
+        const log = {
+            id,
+            clid: session.displayName || session.remoteIdentity?.displayName || "",
+            uri: session.remoteIdentity?.uri?.toString?.() || "",
+            start: Date.now(),
+            flow: session.direction || "outgoing",
+            status,
+        };
+
+        // load existing map from storage, maintain same shape as original (map keyed by id)
+        const calllogRaw = JSON.parse(localStorage.getItem("sipCalls") || "{}");
+        const calllog = calllogRaw || {};
+
+        if (!calllog.hasOwnProperty(id)) {
+            calllog[id] = {
+                id: log.id,
+                clid: log.clid,
+                uri: log.uri,
+                start: log.start,
+                flow: log.flow,
+                status: status,
+            };
+        }
+
+        if (status === "ended") {
+            calllog[id].stop = Date.now();
+            if (calllog[id].status === "ringing") {
+                calllog[id].status = "missed";
+            } else {
+                calllog[id].status = "ended";
+            }
+        } else {
+            calllog[id].status = status;
+        }
+
+        localStorage.setItem("sipCalls", JSON.stringify(calllog));
+        // update state logs (array)
+        const arr = Object.values(calllog).sort((a: any, b: any) => b.start - a.start);
+        setLogs(arr as any);
+    }
+
+    function addNewSession(s: any) {
+        s.ctxid = getUniqueID();
+        s.displayName = s.remoteIdentity?.displayName || s.remoteIdentity?.uri?.user;
+        sessionsRef.current[s.ctxid] = s;
+
+        if (s.direction === "incoming") {
+            playRingtone();
+            setCallStatus("Incoming: " + s.displayName);
+        } else {
+            playRingback();
+            setCallStatus("Trying: " + s.displayName);
+        }
+
+        logCall(s, "ringing");
+
+        s.on("progress", (e: any) => {
+            if (e.direction === "outgoing") setCallStatus("Calling...");
+        });
+
+        s.on("connecting", () => {
+            if (s.direction === "outgoing") setCallStatus("Connecting...");
+        });
+
+        s.on("accepted", () => {
+            // hold other active call if needed (simple approach: stop others)
+            stopRingback();
+            stopRingtone();
+            setCallStatus("Answered");
+            logCall(s, "answered");
+            attachRemoteToAudio(s);
+        });
+
+        s.on("hold", () => {
+            setCallStatus("Holding");
+            logCall(s, "holding");
+        });
+
+        s.on("unhold", () => {
+            setCallStatus("Resumed");
+            logCall(s, "resumed");
+        });
+
+        s.on("muted", () => {
+            setCallStatus("Muted");
+        });
+
+        s.on("unmuted", () => {
+            setCallStatus("Answered");
+        });
+
+        s.on("cancel", () => {
+            stopRingback();
+            stopRingtone();
+            setCallStatus("Canceled");
+            logCall(s, "ended");
+        });
+
+        s.on("bye", () => {
+            stopRingback();
+            stopRingtone();
+            setCallStatus("");
+            logCall(s, "ended");
+            delete sessionsRef.current[s.ctxid];
+        });
+
+        s.on("failed", () => {
+            stopRingback();
+            stopRingtone();
+            setCallStatus("Terminated");
+        });
+
+        s.on("rejected", () => {
+            stopRingback();
+            stopRingtone();
+            setCallStatus("Rejected");
+            logCall(s, "ended");
+            delete sessionsRef.current[s.ctxid];
+        });
+    }
+
+    function attachRemoteToAudio(session: any) {
+        // Try to extract remote audio tracks and set to audio element
+        try {
+            const pc = session.sessionDescriptionHandler?.peerConnection;
+            if (pc && audioRemoteRef.current) {
+                // build a MediaStream from receivers
+                const remoteStream = new MediaStream();
+                pc.getReceivers().forEach((r: RTCRtpReceiver) => {
+                    if (r.track) remoteStream.addTrack(r.track);
+                });
+                audioRemoteRef.current.srcObject = remoteStream;
+                audioRemoteRef.current.play().catch(console.error);
+            }
+        } catch (e) {
+            console.warn("attachRemoteToAudio failed", e);
+        }
+    }
+
+    function sipCall(target: string) {
+        try {
+            const ua = uaRef.current;
+            if (!ua) throw new Error("UA not initialized");
+
+            // use old-style invite signature similar to original if available
+            const s = ua.invite(target, {
+                media: {
+                    stream: streamRef.current,
+                    constraints: { audio: true, video: false },
+                    render: { remote: audioRemoteRef.current },
+                    RTCConstraints: { optional: [{ DtlsSrtpKeyAgreement: "true" }] },
+                },
+            });
+            s.direction = "outgoing";
+            addNewSession(s);
+        } catch (err) {
+            console.error("sipCall error", err);
+        }
+    }
+
+    function sipHangUp(sessionid: string) {
+        const s = sessionsRef.current[sessionid];
+        if (!s) return;
+        try {
+            if (s.startTime) s.bye();
+            else if (s.reject) s.reject();
+            else if (s.cancel) s.cancel();
+        } catch (e) {
+            console.warn("hangup error", e);
+        }
+    }
+
+    function sendDTMF(digit: string) {
+        try { dtmfRef.current?.play(); } catch {}
+        // send to active session - simplification: find any non-ended session
+        const keys = Object.keys(sessionsRef.current);
+        for (const k of keys) {
+            const s = sessionsRef.current[k];
+            if (s && !s.ended) {
+                try { s.dtmf(digit); } catch {}
+                break;
+            }
+        }
+    }
+
+    function clearLogs() {
+        localStorage.removeItem("sipCalls");
+        setLogs([]);
+    }
+
+    return {
+        regStatus,
+        callStatus,
+        logs,
+        formatPhone,
+        sipCall,
+        sipHangUp,
+        sendDTMF,
+        clearLogs,
+        setAudioRefs,
+        setCallStatus,
+        logCall,
+    };
+}

@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Coll Pro - Debug Mode</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background: #f0f0f0;
+            margin: 0;
+            padding: 20px;
+        }
+        .debug-info {
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+            max-width: 600px;
+            margin: 0 auto;
+        }
+        .redirect-notice {
+            background: #e3f2fd;
+            padding: 15px;
+            border-radius: 6px;
+            border-left: 4px solid #2196f3;
+            margin: 20px 0;
+        }
+    </style>
+</head>
+<body>
+    <div class="debug-info">
+        <h1>🔧 Coll Pro Debug Page</h1>
+        <div class="redirect-notice">
+            <strong>Notice:</strong> This debug page is being redirected to the main application.
+        </div>
+        <p>If you see this page, it means you accessed the debug version.</p>
+        <p>Redirecting to main application in 3 seconds...</p>
+    </div>
+    
+    <script>
+        // Redirect to main application
+        setTimeout(() => {
+            window.location.href = '/index.html';
+        }, 3000);
+        
+        // Immediate redirect option
+        console.log('🔧 Debug page - redirecting to main app');
+    </script>
+</body>
+</html>

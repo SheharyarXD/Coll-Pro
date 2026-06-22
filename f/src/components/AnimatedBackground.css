@@ -1,0 +1,12 @@
+.animated-background {
+  display: block;
+  background: linear-gradient(135deg, #0a1e3e 0%, #0d2855 50%, #051a35 100%);
+}
+
+/* Smooth rendering */
+@media (prefers-reduced-motion: no-preference) {
+  .animated-background {
+    image-rendering: -webkit-optimize-contrast;
+    image-rendering: optimizeQuality;
+  }
+}
